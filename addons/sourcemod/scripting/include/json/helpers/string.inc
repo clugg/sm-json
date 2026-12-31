@@ -111,57 +111,51 @@ stock void json_escape_string(char[] buffer, int max_size)
  */
 stock void json_unescape_string(char[] buffer, int max_size)
 {
-    int length = strlen(buffer) + 1;
-    int continuous_backslashes = 0;
-    for (int pos = 0; pos < length && pos < max_size; pos += 1) {
+    // unescaping never makes a string longer, so write over the same buffer
+    int length = 0;
+    int pos = 0;
+    while (pos < max_size && buffer[pos] != '\0') {
         if (buffer[pos] == '\\') {
-            continuous_backslashes += 1;
-        } else {
-            if (continuous_backslashes % 2 != 0 && buffer[pos] == 'u') {
-                // consume the entire escape starting at backslash
-                pos -= 1;
-                char escaped[7];
-                for (int i = 0; i < 6; i += 1) {
-                    escaped[i] = buffer[pos + i];
+            int escaped_size;
+            int utf8 = json_unicode_escape_to_utf8(buffer[pos], escaped_size);
+            if (utf8 != -1) {
+                if (utf8 != 0) {
+                    // convert the utf8 to ascii
+                    length += json_utf8_to_ascii(
+                        utf8,
+                        buffer[length],
+                        escaped_size
+                    );
                 }
-                escaped[sizeof(escaped) - 1] = '\0';
+                pos += escaped_size;
 
-                // convert the hex to decimal
-                int utf8 = StringToInt(escaped[2], 16);
-
-                // convert the utf8 to ascii
-                int ascii_size = json_utf8_to_ascii_size(utf8) + 1;
-                char[] ascii = new char[ascii_size];
-                int written = json_utf8_to_ascii(utf8, ascii, ascii_size);
-
-                // replace the escaped value with ascii bytes
-                int replacements = ReplaceString(
-                    buffer,
-                    max_size,
-                    escaped,
-                    ascii,
-                    false
-                );
-
-                // calculate new string length based on replacements made
-                length -= replacements * sizeof(escaped) - 1;
-                length += replacements * written;
-
-                // skip to the last of the bytes we just replaced
-                pos += written - 1;
+                continue;
             }
 
-            continuous_backslashes = 0;
+            bool found_escape = false;
+            for (int i = 0; i < sizeof(JSON_STRING_ESCAPED); i += 1) {
+                if (buffer[pos + 1] == JSON_STRING_ESCAPED[i][1]) {
+                    buffer[length] = JSON_STRING_NORMAL[i][0];
+                    found_escape = true;
+                    break;
+                }
+            }
+
+            if (found_escape) {
+                length += 1;
+                pos += 2;
+
+                continue;
+            }
         }
+
+        buffer[length] = buffer[pos];
+        length += 1;
+        pos += 1;
     }
 
-    for (int i = 0; i < sizeof(JSON_STRING_NORMAL); i += 1) {
-        ReplaceString(
-            buffer,
-            max_size,
-            JSON_STRING_ESCAPED[i],
-            JSON_STRING_NORMAL[i]
-        );
+    if (length < max_size) {
+        buffer[length] = '\0';
     }
 }
 
@@ -178,6 +172,52 @@ stock bool json_char_is_hex(int c)
         || (c >= 'a' && c <= 'f')
         || (c >= 'A' && c <= 'F')
     );
+}
+
+/**
+ * Converts a \uXXXX escape or surrogate pair to its UTF-8 int representation.
+ *
+ * @param buffer    String buffer starting at the backslash.
+ * @param size      Variable to store the length of the escape in.
+ * @return          The UTF-8 int representation, or -1 if invalid.
+ */
+stock int json_unicode_escape_to_utf8(const char[] buffer, int &size)
+{
+    size = 0;
+
+    int units[2];
+    for (int i = 0; i < sizeof(units); i += 1) {
+        if (buffer[size] != '\\' || buffer[size + 1] != 'u') {
+            return -1;
+        }
+
+        size += 2;
+
+        char hex[5];
+        for (int j = 0; j < 4; j += 1) {
+            if (! json_char_is_hex(buffer[size])) {
+                return -1;
+            }
+
+            hex[j] = buffer[size];
+            size += 1;
+        }
+
+        // convert the hex to decimal
+        units[i] = StringToInt(hex, 16);
+
+        if (i == 0 && (units[i] < 0xD800 || units[i] > 0xDFFF)) {
+            // not a surrogate
+            return units[i];
+        }
+    }
+
+    // ensure a high surrogate is followed by a low surrogate
+    if (units[0] >= 0xDC00 || units[1] < 0xDC00 || units[1] > 0xDFFF) {
+        return -1;
+    }
+
+    return 0x10000 + ((units[0] - 0xD800) << 10) + (units[1] - 0xDC00);
 }
 
 /**

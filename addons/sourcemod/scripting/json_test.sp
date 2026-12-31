@@ -1207,6 +1207,52 @@ void it_should_support_unicode()
     Test_AssertStringsEqual("encoded", json_encode_output, "[\"starts with\",\"ends with\",\"!\",\"\\u00a1\",\"\\u2122\",\"\\u2b50\"]");
 }
 
+void it_should_unescape_strings()
+{
+    JSON_Array arr = view_as<JSON_Array>(json_decode("[\"C:\\\\new\\\\table\",\"\\\\\\n\",\"\\\\u0041\\u0041\",\"\\\"\\/\\b\\f\\n\\r\\t\",\"\\u00e9\\u00E9\",\"\\ud83d\\ude00\",\"\\uD83D\\uDE00\\uDBFF\\uDFFF!\",\"a\\u0000b\"]"));
+
+    char expected_values[][] = {
+        "C:\\new\\table",
+        "\\\n",
+        "\\u0041A",
+        "\"/\b\f\n\r\t",
+        "éé",
+        "😀",
+        "😀􏿿!",
+        "ab"
+    };
+
+    int length = arr.Length;
+    Test_AssertEqual("length", length, sizeof(expected_values));
+
+    char element_name[8];
+    for (int i = 0; i < length; i += 1) {
+        FormatEx(element_name, sizeof(element_name), "arr[%d]", i);
+
+        int element_length = arr.GetSize(i);
+        char[] element = new char[element_length];
+        arr.GetString(i, element, element_length);
+        Test_AssertStringsEqual(element_name, element, expected_values[i]);
+    }
+
+    json_cleanup_and_delete(arr);
+}
+
+void it_should_unescape_long_strings()
+{
+    // must fit in the default heap
+    static char json[3008] = "[\"";
+    for (int i = 0; i < 500; i += 1) {
+        StrCat(json, sizeof(json), "\\u2122");
+    }
+    StrCat(json, sizeof(json), "\"]");
+
+    JSON_Array arr = view_as<JSON_Array>(json_decode(json));
+    Test_AssertEqual("size", arr.GetSize(0), 1501);
+
+    json_cleanup_and_delete(arr);
+}
+
 void it_should_rename_object_keys()
 {
     JSON_Object obj = new JSON_Object();
@@ -1296,7 +1342,9 @@ public void OnPluginStart()
         "[\n    \"JSON Test Pattern pass1\",\n    {\"object with 1 member\":[\"array with 1 element\"]},\n    {},\n    [],\n    -42,\n    true,\n    false,\n    null,\n    {\n        \"integer\": 1234567890,\n        \"real\": -9876.543210,\n        \"e\": 0.123456789e-12,\n        \"E\": 1.234567890E+34,\n        \"\":  23456789012E66,\n        \"zero\": 0,\n        \"one\": 1,\n        \"space\": \" \",\n        \"quote\": \"\\\"\",\n        \"backslash\": \"\\\\\",\n        \"controls\": \"\\b\\f\\n\\r\\t\",\n        \"slash\": \"/ & \\/\",\n        \"alpha\": \"abcdefghijklmnopqrstuvwyz\",\n        \"ALPHA\": \"ABCDEFGHIJKLMNOPQRSTUVWYZ\",\n        \"digit\": \"0123456789\",\n        \"0123456789\": \"digit\",\n        \"special\": \"`1~!@#$%^&*()_+-={':[,]}|;.</>?\",\n        \"hex\": \"\\u0123\\u4567\\u89AB\\uCDEF\\uabcd\\uef4A\",\n        \"true\": true,\n        \"false\": false,\n        \"null\": null,\n        \"array\":[  ],\n        \"object\":{  },\n        \"address\": \"50 St. James Street\",\n        \"url\": \"http://www.JSON.org/\",\n        \"comment\": \"// /* <!-- --\",\n        \"# -- --> */\": \" \",\n        \" s p a c e d \" :[1,2 , 3\n\n,\n\n4 , 5        ,          6           ,7        ],\"compact\":[1,2,3,4,5,6,7],\n        \"jsontext\": \"{\\\"object with 1 member\\\":[\\\"array with 1 element\\\"]}\",\n        \"quotes\": \"&#34; \\u0022 %22 0x22 034 &#x22;\",\n        \"\\/\\\\\\\"\\uCAFE\\uBABE\\uAB98\\uFCDE\\ubcda\\uef4A\\b\\f\\n\\r\\t`1~!@#$%^&*()_+-=[]{}|;:',./<>?\"\n: \"A key can be any string\"\n    },\n    0.5 ,98.6\n,\n99.44\n,\n\n1066,\n1e1,\n0.1e1,\n1e-1,\n1e00,2e+00,2e-00\n,\"rosebud\"]",
         "[[[[[[[[[[[[[[[[[[[\"Not too deep\"]]]]]]]]]]]]]]]]]]]",
         "{\n    \"JSON Test Pattern pass3\": {\n        \"The outermost value\": \"must be an object or array.\",\n        \"In this test\": \"It is an object.\"\n    }\n}\n",
-        "[\"unicode not high surrogate \\uD7FF\"]"
+        "[\"unicode not high surrogate \\uD7FF\"]",
+        "[\"unicode surrogate pair \\uD83D\\uDE00\"]",
+        "[\"unicode surrogate pair \\ud83d\\ude00\"]"
     };
     for (int i = 0; i < sizeof(should_decode); i += 1) {
         Test_BeforeRun("it_should_decode");
@@ -1345,7 +1393,14 @@ public void OnPluginStart()
         "[\"unicode too short \\uABC\"]",
         "[\"unicode not hex \\uFFFZ\"]",
         "[\"unicode high surrogate \\uD800\"]",
-        "[\"unicode high surrogate \\uDFFF\"]"
+        "[\"unicode high surrogate \\uDFFF\"]",
+        "[\"unicode high surrogate \\ud800\"]",
+        "[\"unicode low surrogate \\udfff\"]",
+        "[\"unicode high surrogate without low \\ud83d\\u0041\"]",
+        "[\"unicode high surrogate without low \\ud83d\\n\"]",
+        "[\"unicode surrogates in wrong order \\ude00\\ud83d\"]",
+        "[\"unicode low surrogate without high \\ude00\\ude00\"]",
+        "[\"unicode high surrogate without low \\ud83d\\ue000\"]"
     };
     for (int i = 0; i < sizeof(should_not_decode); i += 1) {
         Test_BeforeRun("it_should_not_decode");
@@ -1388,6 +1443,8 @@ public void OnPluginStart()
     Test_Run("it_should_export_bools", it_should_export_bools);
     Test_Run("it_should_export_strings", it_should_export_strings);
     Test_Run("it_should_support_unicode", it_should_support_unicode);
+    Test_Run("it_should_unescape_strings", it_should_unescape_strings);
+    Test_Run("it_should_unescape_long_strings", it_should_unescape_long_strings);
     Test_Run("it_should_rename_object_keys", it_should_rename_object_keys);
     Test_Run("it_should_maintain_hidden_on_renamed_object_keys", it_should_maintain_hidden_on_renamed_object_keys);
     Test_Run("it_should_calculate_string_sizes_correctly", it_should_calculate_string_sizes_correctly);

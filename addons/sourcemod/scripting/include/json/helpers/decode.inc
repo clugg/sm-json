@@ -490,26 +490,18 @@ stock bool json_extract_string(
                         return false;
                     }
 
-                    // ensure next 4 chars are hex and not a high surrogate
-                    for (int i = 0; i < 4; i += 1) {
-                        pos += 1;
-
-                        if (! json_char_is_hex(buffer[pos])) {
-                            return false;
-                        }
-
-                        if (
-                            i == 1
-                            && buffer[pos - 1] == 'D'
-                            && buffer[pos] >= '8'
-                        ) {
-                            // detected a high surrogate value
-                            return false;
-                        }
+                    int escaped_size;
+                    if (
+                        json_unicode_escape_to_utf8(
+                            buffer[pos - 1],
+                            escaped_size
+                        ) == -1
+                    ) {
+                        return false;
                     }
 
-                    // jump back to the last hex char so it is safe to continue
-                    pos -= 1;
+                    // skip to the last hex char
+                    pos += escaped_size - 2;
                 } else if (
                     buffer[pos] != '"'
                     && buffer[pos] != '\''

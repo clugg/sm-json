@@ -138,7 +138,8 @@ stock int json_ascii_to_utf8(const char[] ascii, int max_size, int &size)
             return -1;
         }
 
-        if ((ascii[1] & 0xC0) != 0x80) {
+        // the first byte can't be a continuation byte
+        if ((ascii[0] & 0xC0) == 0x80 || (ascii[1] & 0xC0) != 0x80) {
             return -1;
         }
 
@@ -179,6 +180,13 @@ stock int json_ascii_to_utf8(const char[] ascii, int max_size, int &size)
     int i;
     for (i = 1; i < size; i += 1) {
         c |= (ascii[i] & 0x3F) << ((size - i - 1) * 6);
+    }
+
+    // surrogates and values above 0x10FFFF are invalid
+    if (json_utf8_to_ascii_size(c) == -1) {
+        size = 0;
+
+        return -1;
     }
 
     return c;

@@ -1177,6 +1177,19 @@ void it_should_export_strings()
     Test_AssertStringsEqual("values[1]", values[1], "world");
 }
 
+void it_should_escape_strings()
+{
+    JSON_Array arr = new JSON_Array();
+    arr.PushString("\"\\/\b\f\n\r\t");
+    arr.PushString("\x01\x0B\x1F \x7F");
+    arr.PushString("é😀😀𐀀􏿿!");
+
+    _json_encode(arr);
+    json_cleanup_and_delete(arr);
+
+    Test_AssertStringsEqual("encoded", json_encode_output, "[\"\\\"\\\\\\/\\b\\f\\n\\r\\t\",\"\\u0001\\u000b\\u001f \x7F\",\"\\u00e9\\ud83d\\ude00\\ud83d\\ude00\\ud800\\udc00\\udbff\\udfff!\"]");
+}
+
 void it_should_support_unicode()
 {
     JSON_Array arr = view_as<JSON_Array>(json_decode("[\"\\u0073tarts with\",\"ends wit\\u0068\",\"\\u0021\",\"\\u00a1\",\"\\u2122\",\"\\u2b50\"]"));
@@ -1250,6 +1263,11 @@ void it_should_calculate_string_sizes_correctly()
     Test_AssertEqual("output-unicode", json_cell_string_size("test¡"), 13);
     Test_AssertEqual("output-unicode", json_cell_string_size("tm™"), 11);
     Test_AssertEqual("output-unicode", json_cell_string_size("star⭐"), 13);
+    Test_AssertEqual("output-surrogate-pair", json_cell_string_size("smile😀"), 20);
+    Test_AssertEqual("output-control-character", json_cell_string_size("test\x01"), 13);
+    Test_AssertEqual("output-invalid-unicode", json_cell_string_size("test\xFF"), 8);
+    Test_AssertEqual("output-invalid-unicode", json_cell_string_size("test\xED\xA0\x80"), 10);
+    Test_AssertEqual("output-invalid-unicode", json_cell_string_size("test\xF4\x90\x80\x80"), 11);
 }
 
 void it_should_read_and_write_files()
@@ -1387,6 +1405,7 @@ public void OnPluginStart()
     Test_Run("it_should_export_floats", it_should_export_floats);
     Test_Run("it_should_export_bools", it_should_export_bools);
     Test_Run("it_should_export_strings", it_should_export_strings);
+    Test_Run("it_should_escape_strings", it_should_escape_strings);
     Test_Run("it_should_support_unicode", it_should_support_unicode);
     Test_Run("it_should_rename_object_keys", it_should_rename_object_keys);
     Test_Run("it_should_maintain_hidden_on_renamed_object_keys", it_should_maintain_hidden_on_renamed_object_keys);

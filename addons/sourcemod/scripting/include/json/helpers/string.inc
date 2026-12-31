@@ -67,8 +67,11 @@ stock void json_escape_string(char[] buffer, int max_size)
 
     int length = strlen(buffer) + 1;
     for (int pos = 0; pos < length && pos < max_size; pos += 1) {
-        if (buffer[pos] < 0x80) {
-            // skip standard ascii values
+        if (
+            buffer[pos] == '\0'
+            || (buffer[pos] >= 0x20 && buffer[pos] < 0x80)
+        ) {
+            // skip standard ascii values, excluding control characters
             continue;
         }
 
@@ -80,8 +83,20 @@ stock void json_escape_string(char[] buffer, int max_size)
         }
 
         // convert the utf8 value to escaped format
-        char escaped[7];
-        FormatEx(escaped, sizeof(escaped), "\\u%04x", utf8);
+        char escaped[13];
+        if (utf8 < 0x10000) {
+            FormatEx(escaped, sizeof(escaped), "\\u%04x", utf8);
+        } else {
+            // characters above 0xFFFF are escaped as a surrogate pair
+            FormatEx(
+                escaped,
+                sizeof(escaped),
+                "\\u%04x\\u%04x",
+                0xD800 + ((utf8 - 0x10000) >> 10),
+                0xDC00 + ((utf8 - 0x10000) & 0x3FF)
+            );
+        }
+        int escaped_size = strlen(escaped) + 1;
 
         // duplicate the consumed byte array
         ascii_size += 1;
@@ -96,10 +111,10 @@ stock void json_escape_string(char[] buffer, int max_size)
 
         // calculate new string length based on replacements made
         length -= replacements * ascii_size - 1;
-        length += replacements * sizeof(escaped) - 1;
+        length += replacements * escaped_size - 1;
 
         // skip to the last of the bytes we just replaced
-        pos += sizeof(escaped) - 2;
+        pos += escaped_size - 2;
     }
 }
 
@@ -207,7 +222,7 @@ stock int json_cell_string_size(const char[] input)
             continue;
         }
 
-        if (input[pos] < 0x80) {
+        if (input[pos] >= 0x20 && input[pos] < 0x80) {
             size += 1;
             continue;
         }
@@ -216,11 +231,12 @@ stock int json_cell_string_size(const char[] input)
         int ascii_size;
         json_ascii_to_utf8(input[pos], length - pos, ascii_size);
         if (ascii_size <= 0) {
+            size += 1; // invalid bytes are not escaped
             continue;
         }
 
         pos += ascii_size - 1;
-        size += 6; // for unicode escape is \uXXXX
+        size += ascii_size < 4 ? 6 : 12; // for \uXXXX or a surrogate pair
     }
 
     return size;
